@@ -1,6 +1,6 @@
 # VRChat Auto Walk
 
-I got tired of holding the stick forward every time I wanted to cross a VRChat world, so this does it for me. Start walking with a quick flick or a press, then let go. It's a small Windows app that sits in the tray, and it works in any world as long as you play through SteamVR.
+Save your index controller's thumbstick. I got tired of holding the stick forward every time I wanted to walk long distances in a VRChat world. Start walking with a quick flick or a press, then let go. It's a small Windows app that sits in the tray, and it works VRChat as long as you play through SteamVR.
 
 It never touches the game itself. It reads your controllers through SteamVR and tells VRChat to walk using OSC, which is built into VRChat.
 
@@ -26,24 +26,24 @@ Right-click the tray icon to pick how you want to start walking and which hand t
 | Double-tap the pad | Tap the top twice | Tap the bottom twice | Index |
 | D-pad | Up | Down | Steam Frame, left hand only |
 
-You get haptic feedback when you start walking, and lighter haptic feedback when you stop.
+You'll get a little buzz on your controller when you start walking, and lighter one when you stop.
 
-To stop, push the left stick the opposite way, or do your chosen gesture in the opposite direction. Do that gesture once more and you'll walk that way instead. There's also a "Stop walking" option in the tray menu.
+To stop, push the left stick the opposite way, or do your chosen gesture in the opposite direction. There's also a "Stop walking" option in the tray menu.
 
 ## Things worth knowing
 
 - You keep walking while the SteamVR overlay is open, but your controllers can't stop you until you close it.
-- You stop if VRChat closes, or if your controller turns off or falls asleep.
+- You stop if VRChat closes, or if your controller turns off.
 - When SteamVR closes, Auto Walk closes too.
 
-I've used the stick, pad press and pad slide on Index controllers. I haven't been able to try the double-tap, the Steam Frame D-pad, or Touch and Vive controllers on real hardware. If you have, [tell me how it went](../../issues).
+I've used the stick, pad press and pad slide on Index controllers. I haven't been able to try it on the Steam Frame D-pad, or Touch and Vive controllers on real hardware. If you have, [tell me how it went](../../issues).
 
 ## If it isn't working
 
-Start walking with your chosen method and check whether you get haptic feedback from the controller.
+Start walking with your chosen method and check whether you're getting a buzz from the controller.
 
-- There's haptic feedback, but your avatar doesn't walk: VRChat isn't getting the command. Open the action menu, go to Options > OSC, and turn Enabled off and on again.
-- There's no haptic feedback: Auto Walk didn't pick up your input. Make sure VRChat is running, then right-click the tray icon and check that the right method and hand are selected.
+- If there's a buzz, but your avatar doesn't walk: VRChat isn't getting the command. Open the action menu, go to Options > OSC, and turn Enabled off and on again.
+- If there's no buzz: Auto Walk didn't pick up your input. Make sure VRChat is running, then right-click the tray icon and check that the correct method and hand are selected.
 
 ## Building it yourself
 
