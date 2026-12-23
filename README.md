@@ -26,7 +26,7 @@ Right-click the tray icon to pick how you want to start walking and which hand t
 | Double-tap the pad | Tap the top twice | Tap the bottom twice | Index |
 | D-pad | Up | Down | Steam Frame, left hand only |
 
-You get haptic feedback when you start walking, and a lighter pulse when you stop.
+You get haptic feedback when you start walking, and lighter haptic feedback when you stop.
 
 To stop, push the left stick the opposite way, or do your chosen gesture in the opposite direction. Do that gesture once more and you'll walk that way instead. There's also a "Stop walking" option in the tray menu.
 
@@ -40,10 +40,10 @@ I've used the stick, pad press and pad slide on Index controllers. I haven't bee
 
 ## If it isn't working
 
-Start walking with your chosen method and check whether the controller vibrates.
+Start walking with your chosen method and check whether you get haptic feedback from the controller.
 
-- It vibrates, but your avatar doesn't walk: VRChat isn't getting the command. Open the action menu, go to Options > OSC, and turn Enabled off and on again.
-- It doesn't vibrate: Auto Walk didn't pick up your input. Make sure VRChat is running, then right-click the tray icon and check that the right method and hand are selected.
+- There's haptic feedback, but your avatar doesn't walk: VRChat isn't getting the command. Open the action menu, go to Options > OSC, and turn Enabled off and on again.
+- There's no haptic feedback: Auto Walk didn't pick up your input. Make sure VRChat is running, then right-click the tray icon and check that the right method and hand are selected.
 
 ## Building it yourself
 
