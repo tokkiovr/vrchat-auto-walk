@@ -40,9 +40,10 @@ I've used the stick, pad press and pad slide on Index controllers. I haven't bee
 
 ## If it isn't working
 
-If you feel the haptic feedback but don't walk, Auto Walk is working and VRChat isn't listening. Turn OSC off and on again in the action menu.
+Start walking with your chosen method and check whether the controller vibrates.
 
-If you don't feel any haptic feedback, make sure VRChat is running, then check the tray menu to see whether it's set to the method and hand you're using.
+- It vibrates, but your avatar doesn't walk: VRChat isn't getting the command. Open the action menu, go to Options > OSC, and turn Enabled off and on again.
+- It doesn't vibrate: Auto Walk didn't pick up your input. Make sure VRChat is running, then right-click the tray icon and check that the right method and hand are selected.
 
 ## Building it yourself
 
