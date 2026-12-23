@@ -1,0 +1,40 @@
+{
+  "action_manifest_version": 0,
+  "name": "Auto Walk default",
+  "description": "",
+  "controller_type": "oculus_touch",
+  "bindings": {
+    "/actions/main": {
+      "haptics": [
+        {
+          "output": "/actions/main/out/haptic",
+          "path": "/user/hand/left/output/haptic"
+        },
+        {
+          "output": "/actions/main/out/haptic",
+          "path": "/user/hand/right/output/haptic"
+        }
+      ],
+      "sources": [
+        {
+          "path": "/user/hand/left/input/joystick",
+          "mode": "joystick",
+          "inputs": {
+            "position": {
+              "output": "/actions/main/in/move"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/joystick",
+          "mode": "joystick",
+          "inputs": {
+            "position": {
+              "output": "/actions/main/in/move"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

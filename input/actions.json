@@ -1,0 +1,76 @@
+{
+  "default_bindings": [
+    {
+      "controller_type": "knuckles",
+      "binding_url": "knuckles.json"
+    },
+    {
+      "controller_type": "oculus_touch",
+      "binding_url": "oculus_touch.json"
+    },
+    {
+      "controller_type": "vive_controller",
+      "binding_url": "vive_controller.json"
+    },
+    {
+      "controller_type": "frame_controller",
+      "binding_url": "frame_controller.json"
+    }
+  ],
+  "actions": [
+    {
+      "name": "/actions/main/in/move",
+      "type": "vector2",
+      "requirement": "mandatory"
+    },
+    {
+      "name": "/actions/main/in/pad",
+      "type": "vector2",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/main/in/pad_touch",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/main/in/pad_click",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/main/in/dpad_up",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/main/in/dpad_down",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/main/out/haptic",
+      "type": "vibration",
+      "requirement": "optional"
+    }
+  ],
+  "action_sets": [
+    {
+      "name": "/actions/main",
+      "usage": "leftright"
+    }
+  ],
+  "localization": [
+    {
+      "language_tag": "en_US",
+      "/actions/main": "Auto Walk",
+      "/actions/main/in/move": "Stick",
+      "/actions/main/out/haptic": "Buzz",
+      "/actions/main/in/pad": "Pad position",
+      "/actions/main/in/pad_click": "Pad press",
+      "/actions/main/in/dpad_up": "D-pad forward",
+      "/actions/main/in/dpad_down": "D-pad backward",
+      "/actions/main/in/pad_touch": "Pad touch"
+    }
+  ]
+}
