@@ -38,9 +38,9 @@ To stop, push the left stick the opposite way, or do your chosen gesture in the 
 
 I've used the stick, pad press and pad slide on Index controllers. I haven't been able to try the double-tap, the Steam Frame D-pad, or Touch and Vive controllers on real hardware. If you have, [tell me how it went](../../issues).
 
-## If you're not moving
+## If it isn't working
 
-If you feel the haptic feedback but stay put, Auto Walk is working and VRChat isn't listening. Turn OSC off and on again in the action menu.
+If you feel the haptic feedback but don't walk, Auto Walk is working and VRChat isn't listening. Turn OSC off and on again in the action menu.
 
 If you don't feel any haptic feedback, make sure VRChat is running, then check the tray menu to see whether it's set to the method and hand you're using.
 
