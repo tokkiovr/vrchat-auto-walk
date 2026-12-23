@@ -1,56 +1,54 @@
 # VRChat Auto Walk
 
-Walk in VRChat without holding the stick forward. Auto Walk is a small Windows tray app that works in any world, for SteamVR users.
+I got tired of holding the stick forward every time I wanted to cross a VRChat world, so this does it for me. Start walking with a quick flick or a press, then let go. It's a small Windows app that sits in the tray, and it works in any world as long as you play through SteamVR.
 
-It reads your controllers through SteamVR and tells VRChat to walk through VRChat's own OSC input. It doesn't modify the game.
+It never touches the game itself. It reads your controllers through SteamVR and tells VRChat to walk using OSC, which is built into VRChat.
 
-## Install
+## Setting it up
 
-1. Download the zip from the [latest release](../../releases/latest) and unzip the whole folder. Keep the `input` folder next to the exe.
-2. In VRChat, open the round action menu and turn on **Options > OSC > Enabled**.
-3. Start SteamVR, then open **VRChat Auto Walk.exe**. It has no window: look for the purple icon in the system tray, by the clock.
+1. Download the zip from the [latest release](../../releases/latest) and unzip the whole thing. The exe needs the `input` folder next to it, so keep them together.
+2. In VRChat, open the round action menu and go to Options > OSC, then switch Enabled on.
+3. Start SteamVR first, then open `VRChat Auto Walk.exe`. There's no window. Look for the purple icon in the tray by your clock (it may be hiding behind the little ^ arrow).
 
-The app isn't signed, so Windows may show a warning the first time you open it. If you'd rather not run a downloaded exe, you can build it yourself (see below).
+If you open it before SteamVR, it just closes again without saying anything.
 
-If you open it while SteamVR isn't running, it closes again without a message.
+Windows may warn you the first time, because the app isn't signed. If you don't want to run an exe from a stranger, fair enough: the source is all here and you can build it yourself with the steps below.
 
-## Controls
+## Walking
 
-Right-click the tray icon to choose how to start walking, and with which hand.
+Right-click the tray icon to pick how you want to start walking and which hand to use.
 
-| Method | Forward | Backward | Controller |
+| Method | Forward | Backward | Works on |
 | --- | --- | --- | --- |
-| Double-flick the stick (default) | Flick up twice | Flick down twice | Any |
+| Double-flick the stick (default) | Flick up twice | Flick down twice | Any controller |
 | Press the pad | Press the top | Press the bottom | Index |
 | Slide on the pad | Slide forward | Slide back | Index |
 | Double-tap the pad | Tap the top twice | Tap the bottom twice | Index |
 | D-pad | Up | Down | Steam Frame, left hand only |
 
-To stop, do any of these:
+You get haptic feedback when you start walking, and a lighter pulse when you stop.
 
-- Push the left stick the opposite way.
-- Signal the opposite way with your chosen method. Signal again to walk that way.
-- Choose **Stop walking** in the tray menu.
+To stop, push the left stick the opposite way, or do your chosen gesture in the opposite direction. Do that gesture once more and you'll walk that way instead. There's also a "Stop walking" option in the tray menu.
 
-You feel a buzz when walking starts and a lighter one when it stops.
+## Things worth knowing
 
-## Good to know
+- You keep walking while the SteamVR overlay is open, but your controllers can't stop you until you close it.
+- You stop if VRChat closes, or if your controller turns off or falls asleep.
+- When SteamVR closes, Auto Walk closes too.
 
-- You keep walking while the SteamVR overlay is open. The controllers can't stop you until you close it.
-- It stops walking if VRChat closes, or if your controller turns off or goes to sleep.
-- It closes by itself when SteamVR closes.
-- Pressing and sliding on the pad, and the stick, have been tried on Index controllers. Double-tapping the pad, the Steam Frame D-pad, and Touch and Vive controllers haven't been tried on real hardware yet. Reports are welcome in [Issues](../../issues).
+I've used the stick, pad press and pad slide on Index controllers. I haven't been able to try the double-tap, the Steam Frame D-pad, or Touch and Vive controllers on real hardware. If you have, [tell me how it went](../../issues).
 
-## If it doesn't work
+## If you're not moving
 
-- **You feel the buzz but don't walk:** turn OSC off and on again in VRChat's action menu.
-- **No buzz:** check that the tray menu has the method and hand you're using, and that VRChat is running.
+If you feel the haptic feedback but stay put, Auto Walk is working and VRChat isn't listening. Turn OSC off and on again in the action menu.
 
-## Build it yourself
+If you don't feel any haptic feedback, make sure VRChat is running, then check the tray menu to see whether it's set to the method and hand you're using.
 
-Run `build.bat`. It uses the C# compiler that comes with Windows, so there's nothing to install.
+## Building it yourself
 
-To run the built-in checks from PowerShell:
+Run `build.bat`. It uses the C# compiler that already comes with Windows, so you don't have to install anything.
+
+There's a set of built-in checks you can run from PowerShell:
 
 ```powershell
 Start-Process '.\VRChat Auto Walk.exe' '--selftest' -RedirectStandardOutput test.txt -Wait; Get-Content test.txt
@@ -58,4 +56,4 @@ Start-Process '.\VRChat Auto Walk.exe' '--selftest' -RedirectStandardOutput test
 
 ## License
 
-[MIT](LICENSE). This is an unofficial project and isn't affiliated with VRChat or Valve.
+[MIT](LICENSE). This is a fan project and has nothing to do with VRChat or Valve.
