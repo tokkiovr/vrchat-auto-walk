@@ -6,11 +6,11 @@ It never touches the game itself. It reads your controllers through SteamVR and 
 
 ## Setting it up
 
-1. Download the zip from the [latest release](../../releases/latest) and unzip the whole thing. The exe needs the `input` folder next to it, so keep them together.
+1. Download the zip from the [latest release](../../releases/latest) and unzip the whole thing. The exe needs the files that come with it, so keep them together.
 2. In VRChat, open the round action menu and go to Options > OSC, then switch Enabled on.
 3. Start SteamVR first, then open `VRChat Auto Walk.exe`. There's no window. Look for the purple icon in the tray by your clock (it may be hiding behind the little ^ arrow).
 
-If you open it before SteamVR, it just closes again without saying anything.
+If you open it before SteamVR, it just closes again without saying anything. To skip this step from then on, right-click the tray icon and tick "Start with SteamVR".
 
 Windows may warn you the first time, because the app isn't signed. If you don't want to run an exe from a stranger, fair enough: the source is all here and you can build it yourself with the steps below.
 
@@ -35,6 +35,7 @@ To stop, push the left stick the opposite way, or do your chosen gesture in the 
 - You keep walking while the SteamVR overlay is open, but your controllers can't stop you until you close it.
 - You stop if VRChat closes, or if your controller turns off.
 - When SteamVR closes, Auto Walk closes too.
+- If you move the folder, tick "Start with SteamVR" again so SteamVR can find it.
 
 I've used the stick, pad press and pad slide on Index controllers. I haven't been able to try it on the Steam Frame D-pad, or Touch and Vive controllers on real hardware. If you have, [tell me how it went](../../issues).
 

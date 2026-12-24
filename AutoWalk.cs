@@ -184,6 +184,10 @@ class SteamVR
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate uint IndexForRole(int role);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate byte IsConnected(uint device);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int ActivityLevel(uint device);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int AddManifest([MarshalAs(UnmanagedType.LPStr)] string path, byte temporary);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate byte AskApp([MarshalAs(UnmanagedType.LPStr)] string key);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate uint AppText([MarshalAs(UnmanagedType.LPStr)] string key, int property, StringBuilder value, uint size, out int err);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int SetAutoLaunch([MarshalAs(UnmanagedType.LPStr)] string key, byte on);
 
     const int EventQuit = 700, EventSize = 64;
     ulong set, move, pad, padClick, padTouch, dpadUp, dpadDown, haptic;
@@ -217,9 +221,65 @@ class SteamVR
 
     public class NotRunning : Exception { public NotRunning(string message) : base(message) { } }
 
+    const string AppKey = "tokkiovr.vrchat_auto_walk", ManifestFile = "autowalk.vrmanifest";    // the key must match the one in the file
+    const int BinaryPath = 13;
+
+    // the exe SteamVR has on its list as Auto Walk, or "" if there is none
+    static string RegisteredExe(IntPtr apps)
+    {
+        if (Fn<AskApp>(apps, 2)(AppKey) == 0) return "";
+        StringBuilder path = new StringBuilder(1024);
+        int err;
+        Fn<AppText>(apps, 14)(AppKey, BinaryPath, path, (uint)path.Capacity, out err);
+        return err == 0 ? path.ToString().Replace('/', '\\') : "";
+    }
+
+    /// <summary>Whether SteamVR opens this copy of Auto Walk when it starts. Only read it once: SteamVR keeps
+    /// repeating its first answer to an app, even after a change. Setting it throws if SteamVR refuses.</summary>
+    public bool StartsWithSteamVR
+    {
+        get
+        {
+            if (offline) return false;
+            IntPtr apps = Interface("IVRApplications_007");
+            return string.Equals(RegisteredExe(apps), Application.ExecutablePath, StringComparison.OrdinalIgnoreCase) && Fn<AskApp>(apps, 18)(AppKey) != 0;
+        }
+        set
+        {
+            if (offline) return;
+            IntPtr apps = Interface("IVRApplications_007");
+            if (value)
+            {
+                // a copy in another folder may be on the list already; this one takes its place
+                string old = RegisteredExe(apps);
+                if (old != "" && !string.Equals(old, Application.ExecutablePath, StringComparison.OrdinalIgnoreCase))
+                    Fn<SetManifest>(apps, 1)(Path.Combine(Path.GetDirectoryName(old), ManifestFile));
+                string manifest = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ManifestFile);
+                if (!File.Exists(manifest)) throw new Exception(ManifestFile + " is missing from the Auto Walk folder.");
+                CheckApp(Fn<AddManifest>(apps, 0)(manifest, 0));
+            }
+            else if (Fn<AskApp>(apps, 2)(AppKey) == 0) return;
+            CheckApp(Fn<SetAutoLaunch>(apps, 17)(AppKey, (byte)(value ? 1 : 0)));
+        }
+    }
+
+    static void CheckApp(int err) { if (err != 0) throw new Exception("SteamVR refused (error " + err + ")."); }
+
     readonly bool offline;          // for tests: no SteamVR, nothing pressed
 
-    public SteamVR(bool offline = false)
+    SteamVR() { }
+
+    /// <summary>For --autostart: SteamVR's settings only, no controllers.</summary>
+    public static SteamVR SettingsOnly()
+    {
+        if (LoadLibrary(DllPath()) == IntPtr.Zero) throw new Exception("Couldn't load SteamVR's openvr_api.dll.");
+        int err;
+        VR_InitInternal2(out err, 4, null);     // 4 = utility app
+        if (err != 0) throw new NotRunning("Couldn't reach SteamVR (error " + err + ").");
+        return new SteamVR();
+    }
+
+    public SteamVR(bool offline)
     {
         this.offline = offline;
         if (offline) return;
@@ -239,7 +299,7 @@ class SteamVR
             Check(Fn<GetHandle>(input, 2)("/actions/main/in/pad_touch", out padTouch), "Loading the pad touch action");
             Check(Fn<GetHandle>(input, 2)("/actions/main/in/dpad_up", out dpadUp), "Loading the D-pad up action");
             Check(Fn<GetHandle>(input, 2)("/actions/main/in/dpad_down", out dpadDown), "Loading the D-pad down action");
-            Check(Fn<GetHandle>(input, 2)("/actions/main/out/haptic", out haptic), "Loading the buzz action");
+            Check(Fn<GetHandle>(input, 2)("/actions/main/out/haptic", out haptic), "Loading the haptic feedback action");
             Check(Fn<GetHandle>(input, 3)("/user/hand/left", out hands[0]), "Finding the left hand");
             Check(Fn<GetHandle>(input, 3)("/user/hand/right", out hands[1]), "Finding the right hand");
             updateState = Fn<UpdateState>(input, 4);
@@ -343,6 +403,9 @@ static class Program
         if (args.Length > 0 && args[0] == "--selftest") return SelfTest();
         if (args.Length > 0 && args[0] == "--probe") return Probe();
 
+        if (args.Length > 0 && args[0] == "--autostart") return AutoStart(args);
+        bool bySteamVR = args.Length > 0 && args[0] == "--steamvr";     // opened by SteamVR: never show a message
+
         // --dryrun PORT [VRCHAT STEAMVR]: the full app for 5 seconds with scripted walking, sent to PORT instead
         // of VRChat; the names are stand-in programs to watch instead of the real two,
         // and with them it runs without SteamVR
@@ -351,11 +414,18 @@ static class Program
         bool first;
         using (new Mutex(true, "VRChatAutoWalk" + (dryPort > 0 ? "Test" : ""), out first))
         {
+            if (!first && bySteamVR) return 1;
             if (!first) { MessageBox.Show("Auto Walk is already running (look in the tray).", "VRChat Auto Walk"); return 1; }
-            SteamVR vr;
-            try { vr = new SteamVR(dryPort > 0 && args.Length > 3); }
-            catch (SteamVR.NotRunning) { return 1; }     // nothing to do without SteamVR: just close
-            catch (Exception e) { MessageBox.Show(e.Message, "VRChat Auto Walk"); return 1; }
+            SteamVR vr = null;
+            try
+            {
+                for (int tries = bySteamVR ? 30 : 1; vr == null; tries--)
+                {
+                    try { vr = new SteamVR(dryPort > 0 && args.Length > 3); }
+                    catch (SteamVR.NotRunning) { if (tries <= 1) return 1; Thread.Sleep(1000); }    // it may still be starting up; otherwise just close
+                }
+            }
+            catch (Exception e) { if (bySteamVR) return 1; MessageBox.Show(e.Message, "VRChat Auto Walk"); return 1; }
             Run(vr, dryPort, args.Length > 3 ? args[2] : "VRChat", args.Length > 3 ? args[3] : "vrserver");
         }
         return 0;
@@ -432,6 +502,16 @@ static class Program
             checkInputs();
         });
         menu.MenuItems.Add("-");
+        MenuItem autoStart = new MenuItem("Start with SteamVR");
+        autoStart.Click += delegate
+        {
+            try { vr.StartsWithSteamVR = !autoStart.Checked; autoStart.Checked = !autoStart.Checked; }
+            catch (Exception e) { tray.ShowBalloonTip(4000, "Auto Walk", "Couldn't change that: " + e.Message, ToolTipIcon.Warning); }
+        };
+        try { autoStart.Checked = vr.StartsWithSteamVR; }
+        catch (Exception) { autoStart.Enabled = false; }     // a SteamVR without this setting: walking still works
+        menu.MenuItems.Add(autoStart);
+        menu.MenuItems.Add("-");
         menu.MenuItems.Add(new MenuItem("Stop walking", delegate { gesture.Walking = 0; }));
         menu.MenuItems.Add(new MenuItem("Exit", delegate { Application.Exit(); }));
         tray.ContextMenu = menu;
@@ -489,12 +569,33 @@ static class Program
         }
     }
 
+    // --autostart [on|off ...]: says what the tray menu's setting is, then makes the changes in order
+    static int AutoStart(string[] args)
+    {
+        try
+        {
+            SteamVR vr = SteamVR.SettingsOnly();
+            try
+            {
+                Console.WriteLine("Start with SteamVR: " + (vr.StartsWithSteamVR ? "on" : "off"));
+                for (int i = 1; i < args.Length; i++)
+                {
+                    vr.StartsWithSteamVR = args[i] == "on";
+                    Console.WriteLine("Changed to " + (args[i] == "on" ? "on" : "off"));
+                }
+            }
+            finally { vr.Close(); }
+            return 0;
+        }
+        catch (Exception e) { Console.WriteLine("FAILED: " + e.Message); return 1; }
+    }
+
     // Connects to SteamVR and prints what it reads for 2 seconds. Sends nothing to VRChat.
     static int Probe()
     {
         try
         {
-            SteamVR vr = new SteamVR();
+            SteamVR vr = new SteamVR(false);
             for (int i = 0; i < 10; i++)
             {
                 Hand h = (Hand)(i % 2);

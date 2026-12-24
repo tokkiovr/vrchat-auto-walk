@@ -1,0 +1,18 @@
+{
+	"source": "builtin",
+	"applications": [
+		{
+			"app_key": "tokkiovr.vrchat_auto_walk",
+			"launch_type": "binary",
+			"binary_path_windows": "VRChat Auto Walk.exe",
+			"arguments": "--steamvr",
+			"is_dashboard_overlay": true,
+			"strings": {
+				"en_us": {
+					"name": "VRChat Auto Walk",
+					"description": "Hands-free walking in VRChat"
+				}
+			}
+		}
+	]
+}

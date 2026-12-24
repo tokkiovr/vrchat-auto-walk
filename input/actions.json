@@ -65,7 +65,7 @@
       "language_tag": "en_US",
       "/actions/main": "Auto Walk",
       "/actions/main/in/move": "Stick",
-      "/actions/main/out/haptic": "Buzz",
+      "/actions/main/out/haptic": "Haptic feedback",
       "/actions/main/in/pad": "Pad position",
       "/actions/main/in/pad_click": "Pad press",
       "/actions/main/in/dpad_up": "D-pad forward",
