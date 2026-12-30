@@ -2,6 +2,7 @@
 // Pick how to start, and with which hand, from the tray icon's right-click menu: double-flick the stick;
 // press, slide on or double-tap the Index pad; or press the Steam Frame D-pad.
 // Reads the controllers through SteamVR and drives VRChat through its OSC input. Does not touch the game itself.
+// Without SteamVR it's in desktop mode: use the mouse's side buttons or double-tap W or S.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -135,19 +136,113 @@ class WalkGesture
     }
 }
 
+enum DesktopKeys { Off, SideButtons, DoubleTap, Both }     // Both is the other two added up
+
+/// <summary>What the keyboard and mouse are doing. Typing: a key was down that isn't W or S.</summary>
+struct KeyState { public bool Focused, W, S, Forward, Back, Typing; }
+
+/// <summary>Turns W, S and the mouse's side buttons into walking, for playing without SteamVR.</summary>
+class KeyGesture
+{
+    // stricter than the stick: a key is always pushed all the way, so nudging yourself forward looks a lot like a flick
+    const double TapMax = 0.20, GapMax = 0.20;
+    const double TypingGap = 0.50;  // a double tap this soon after another key is a word like "guess", not a signal
+
+    public DesktopKeys Keys = DesktopKeys.SideButtons;
+    // armed: let go since the last stop or change of window
+    bool keysArmed, mouseArmed;
+    int held, lastTap, mouseHeld;
+    double pressedAt, tappedAt, typedAt = -10;
+
+    void ResetKeys() { keysArmed = false; held = lastTap = 0; }
+    void ResetMouse() { mouseArmed = false; mouseHeld = 0; }
+
+    /// <summary>Takes the current direction and returns the new one. W and S always stop the opposite direction,
+    /// whatever else is held. Each side button switches its own direction on and off.</summary>
+    public int Update(double now, KeyState k, int walking)
+    {
+        bool stop = walking > 0 && k.S || walking < 0 && k.W;
+        if (Keys == DesktopKeys.Off || !k.Focused || stop) { ResetKeys(); ResetMouse(); return k.Focused && stop ? 0 : walking; }
+        if (k.Typing) typedAt = now;
+
+        int click = (Keys & DesktopKeys.SideButtons) != 0 ? Click(k.Forward, k.Back) : 0;
+        int taps = (Keys & DesktopKeys.DoubleTap) != 0 ? DoubleTap(now, k.W, k.S) : 0;
+        if (click != 0)
+        {
+            ResetKeys();
+            if (click == walking) return 0;
+            return (click > 0 ? k.S : k.W) ? 0 : click;     // the opposite key is held, which means stop
+        }
+        return walking == 0 ? taps : walking;
+    }
+
+    // 1 or -1 at the moment a side button goes down
+    int Click(bool forward, bool back)
+    {
+        if (forward && back) ResetMouse();
+        if (!mouseArmed) { mouseArmed = !forward && !back; return 0; }
+        int dir = forward ? 1 : back ? -1 : 0;
+        bool pressed = dir != mouseHeld;
+        mouseHeld = dir;
+        return pressed ? dir : 0;
+    }
+
+    int DoubleTap(double now, bool w, bool s)
+    {
+        if (w && s) ResetKeys();
+        if (!keysArmed) { keysArmed = !w && !s; return 0; }
+        int dir = w ? 1 : s ? -1 : 0;
+        if (dir == held) return 0;
+        if (held != 0) { lastTap = now - pressedAt <= TapMax ? held : 0; tappedAt = now; }
+        held = dir;
+        if (dir == 0) return 0;
+        pressedAt = now;
+        bool second = dir == lastTap && now - tappedAt <= GapMax && now - typedAt > TypingGap;
+        lastTap = 0;
+        return second ? dir : 0;
+    }
+}
+
+/// <summary>Reads the keyboard and mouse, only while VRChat is the window in front.</summary>
+static class Desktop
+{
+    [DllImport("user32")] static extern short GetAsyncKeyState(int key);
+    [DllImport("user32")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr window, out int process);
+
+    static bool Down(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
+
+    public static KeyState Read(int[] vrchat)
+    {
+        KeyState k = new KeyState();
+        int front;
+        GetWindowThreadProcessId(GetForegroundWindow(), out front);
+        if (front == 0 || Array.IndexOf(vrchat, front) < 0) return k;
+        k.Focused = true;
+        k.W = Down('W');
+        k.S = Down('S');
+        k.Back = Down(0x05);        // the mouse's side buttons
+        k.Forward = Down(0x06);
+        k.Typing = Down(0x11) || Down(0x12);    // Ctrl, Alt
+        for (int key = 'A'; key <= 'Z' && !k.Typing; key++) k.Typing = key != 'W' && key != 'S' && Down(key);
+        return k;
+    }
+}
+
 class Osc
 {
     readonly UdpClient udp = new UdpClient();
     readonly int port;
+    public bool Runs;               // on desktop: run while walking, like holding Shift
     public Osc(int port) { this.port = port; }
 
-    public static byte[] Packet(string address, float value)
+    public static byte[] Packet(string address, float value, bool whole = false)
     {
         int len = (address.Length / 4 + 1) * 4;
         byte[] p = new byte[len + 8];
         Encoding.ASCII.GetBytes(address, 0, address.Length, p, 0);
-        p[len] = (byte)','; p[len + 1] = (byte)'f';
-        byte[] v = BitConverter.GetBytes(value);
+        p[len] = (byte)','; p[len + 1] = (byte)(whole ? 'i' : 'f');
+        byte[] v = whole ? BitConverter.GetBytes((int)value) : BitConverter.GetBytes(value);
         Array.Reverse(v);
         v.CopyTo(p, len + 4);
         return p;
@@ -155,7 +250,12 @@ class Osc
 
     public void Forward(float value)
     {
-        byte[] p = Packet("/input/Vertical", value);
+        if (Runs) Send(Packet("/input/Run", value != 0 ? 1 : 0, true));
+        Send(Packet("/input/Vertical", value));
+    }
+
+    void Send(byte[] p)
+    {
         try { udp.Send(p, p.Length, "127.0.0.1", port); } catch (SocketException) { }
     }
 }
@@ -390,11 +490,13 @@ static class Program
         "Slide forward / back on the pad (Index)", "Double-tap the pad's top / bottom (Index)", "D-pad up / down (Steam Frame, left hand only)" };
     static readonly string[] HandNames = { "Left hand", "Right hand" };
 
-    static T Load<T>(string file) where T : struct
+    static readonly string[] KeyNames = { "Mouse 5 / Mouse 4 (forward / back)", "Double-tap W / S" };     // in the order of DesktopKeys
+
+    static T Load<T>(string file, T missing = default(T)) where T : struct
     {
         T v;
-        try { return Enum.TryParse(File.ReadAllText(file).Trim(), out v) && Enum.IsDefined(typeof(T), v) ? v : default(T); }
-        catch (IOException) { return default(T); }
+        try { return Enum.TryParse(File.ReadAllText(file).Trim(), out v) && Enum.IsDefined(typeof(T), v) ? v : missing; }
+        catch (IOException) { return missing; }
     }
 
     [STAThread]
@@ -408,8 +510,11 @@ static class Program
 
         // --dryrun PORT [VRCHAT STEAMVR]: the full app for 5 seconds with scripted walking, sent to PORT instead
         // of VRChat; the names are stand-in programs to watch instead of the real two,
-        // and with them it runs without SteamVR
+        // and with them it runs without SteamVR (in desktop mode, if STEAMVR isn't running)
         int dryPort = args.Length > 1 && args[0] == "--dryrun" ? int.Parse(args[1]) : 0;
+        string steamVRName = args.Length > 3 ? args[3] : "vrserver";
+        // opened by hand without SteamVR: use the keyboard and mouse until SteamVR starts
+        bool desktop = !bySteamVR && (dryPort == 0 || args.Length > 3) && Running(steamVRName).Length == 0;
 
         bool first;
         using (new Mutex(true, "VRChatAutoWalk" + (dryPort > 0 ? "Test" : ""), out first))
@@ -421,21 +526,22 @@ static class Program
             {
                 for (int tries = bySteamVR ? 30 : 1; vr == null; tries--)
                 {
-                    try { vr = new SteamVR(dryPort > 0 && args.Length > 3); }
+                    try { vr = new SteamVR(desktop || dryPort > 0 && args.Length > 3); }
                     catch (SteamVR.NotRunning) { if (tries <= 1) return 1; Thread.Sleep(1000); }    // it may still be starting up; otherwise just close
                 }
             }
             catch (Exception e) { if (bySteamVR) return 1; MessageBox.Show(e.Message, "VRChat Auto Walk"); return 1; }
-            Run(vr, dryPort, args.Length > 3 ? args[2] : "VRChat", args.Length > 3 ? args[3] : "vrserver");
+            Run(vr, desktop, dryPort, args.Length > 3 ? args[2] : "VRChat", steamVRName);
         }
         return 0;
     }
 
-    static bool IsRunning(string name)
+    static int[] Running(string name)
     {
         System.Diagnostics.Process[] found = System.Diagnostics.Process.GetProcessesByName(name);
+        int[] ids = Array.ConvertAll(found, p => p.Id);
         foreach (System.Diagnostics.Process p in found) p.Dispose();
-        return found.Length > 0;
+        return ids;
     }
 
     // a group of menu items where one is ticked at a time
@@ -455,9 +561,9 @@ static class Program
         return items;
     }
 
-    static void Run(SteamVR vr, int dryPort, string vrchatName, string steamVRName)
+    static void Run(SteamVR vr, bool desktop, int dryPort, string vrchatName, string steamVRName)
     {
-        Osc osc = new Osc(dryPort > 0 ? dryPort : 9000);
+        Osc osc = new Osc(dryPort > 0 ? dryPort : 9000) { Runs = desktop };
         string folder = AppDomain.CurrentDomain.BaseDirectory, suffix = dryPort > 0 ? "-test.txt" : ".txt";
         string settings = Path.Combine(folder, "method" + suffix), handFile = Path.Combine(folder, "hand" + suffix);
         WalkGesture gesture = new WalkGesture { Method = Load<Method>(settings) };
@@ -466,7 +572,11 @@ static class Program
         System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
         int was = 0;
         double nextSend = 0;
-        bool clicked = false, vrchatOpen = false;
+        string keysFile = Path.Combine(folder, "desktop" + suffix);
+        KeyGesture keyboard = new KeyGesture { Keys = Load(keysFile, DesktopKeys.SideButtons) };
+        bool clicked = false;
+        int[] vrchat = new int[0];
+        int tries = 0;      // left to connect to SteamVR
         double nextLook = 0;
         osc.Forward(0f);
 
@@ -485,6 +595,20 @@ static class Program
             try { File.WriteAllText(file, value); }
             catch (Exception e) { tray.ShowBalloonTip(4000, "Auto Walk", "Couldn't save your choice: " + e.Message, ToolTipIcon.Warning); }
         };
+        MenuItem[] keyChoices = new MenuItem[KeyNames.Length];
+        for (int i = 0; i < keyChoices.Length; i++)
+        {
+            DesktopKeys flag = (DesktopKeys)(1 << i);
+            MenuItem item = keyChoices[i] = new MenuItem(KeyNames[i]) { Checked = (keyboard.Keys & flag) != 0 };
+            item.Click += delegate
+            {
+                keyboard.Keys ^= flag;
+                item.Checked = !item.Checked;
+                gesture.Walking = 0;
+                save(keysFile, keyboard.Keys.ToString());
+            };
+            menu.MenuItems.Add(item);
+        }
         MenuItem[] choices = AddChoices(menu, MethodNames, (int)gesture.Method, delegate(int i)
         {
             gesture.Method = (Method)i;
@@ -508,9 +632,16 @@ static class Program
             try { vr.StartsWithSteamVR = !autoStart.Checked; autoStart.Checked = !autoStart.Checked; }
             catch (Exception e) { tray.ShowBalloonTip(4000, "Auto Walk", "Couldn't change that: " + e.Message, ToolTipIcon.Warning); }
         };
-        try { autoStart.Checked = vr.StartsWithSteamVR; }
-        catch (Exception) { autoStart.Enabled = false; }     // a SteamVR without this setting: walking still works
         menu.MenuItems.Add(autoStart);
+        Action showMode = delegate
+        {
+            // the desktop choices come right after the heading; the rest, up to autoStart, is for VR
+            for (int i = 1; i <= autoStart.Index; i++) menu.MenuItems[i].Visible = desktop == (i <= keyChoices.Length);
+            if (desktop) return;
+            try { autoStart.Checked = vr.StartsWithSteamVR; }
+            catch (Exception) { autoStart.Enabled = false; }     // a SteamVR without this setting: walking still works
+        };
+        showMode();
         menu.MenuItems.Add("-");
         menu.MenuItems.Add(new MenuItem("Stop walking", delegate { gesture.Walking = 0; }));
         menu.MenuItems.Add(new MenuItem("Exit", delegate { Application.Exit(); }));
@@ -521,7 +652,8 @@ static class Program
             if (vr.Quitting()) { Application.Exit(); return; }
             vr.Read(active());
             double now = clock.Elapsed.TotalSeconds;
-            if (dryPort == 0) gesture.Update(now, vr.HasStick, vr.StickY, vr.PadPressed, vr.PadY, vr.DPad, vr.PadTouched, vr.LeftStickY, !vr.HasStick && vr.InUse(active()));
+            if (dryPort == 0 && desktop) gesture.Walking = keyboard.Update(now, Desktop.Read(vrchat), gesture.Walking);
+            else if (dryPort == 0) gesture.Update(now, vr.HasStick, vr.StickY, vr.PadPressed, vr.PadY, vr.DPad, vr.PadTouched, vr.LeftStickY, !vr.HasStick && vr.InUse(active()));
             else
             {
                 gesture.Walking = now > 1 && now < 2.5 ? 1 : now > 3.5 ? -1 : 0;
@@ -538,16 +670,32 @@ static class Program
                         handChoices[k].PerformClick();
                         Console.WriteLine(handChoices[k].Text + " -> saved " + Load<Hand>(handFile) + ", checked: " + Array.FindAll(handChoices, x => x.Checked).Length + " " + handChoices[k].Checked);
                     }
+                    for (int k = 0; k < 4; k++)     // through every combination
+                    {
+                        MenuItem c = keyChoices[k % 2];
+                        c.PerformClick();
+                        Console.WriteLine(c.Text + " -> saved " + Load<DesktopKeys>(keysFile) + ", checked: " + Array.FindAll(keyChoices, x => x.Checked).Length + " " + c.Checked);
+                    }
+                    Console.WriteLine("In the menu:");
+                    foreach (MenuItem c in menu.MenuItems) if (c.Visible) Console.WriteLine("  " + c.Text);
                 }
                 if (now > 5) { Application.Exit(); return; }
             }
             if (now >= nextLook)
             {
                 nextLook = now + 1;
-                vrchatOpen = IsRunning(vrchatName);
-                if (!IsRunning(steamVRName)) { Application.Exit(); return; }    // in case SteamVR crashed without saying goodbye
+                vrchat = Running(vrchatName);
+                bool steamVROpen = Running(steamVRName).Length > 0;
+                if (!desktop && !steamVROpen) { Application.Exit(); return; }    // in case SteamVR crashed without saying goodbye
+                if (!steamVROpen) tries = 30;       // it can take a while to start up
+                else if (desktop && dryPort == 0 && tries > 0 && was == 0 && gesture.Walking == 0)
+                {
+                    // from here on, everything works as if SteamVR had been there from the start
+                    try { vr = new SteamVR(false); desktop = osc.Runs = false; showMode(); }
+                    catch (Exception e) { if (--tries == 0) tray.ShowBalloonTip(4000, "Auto Walk", "Couldn't use SteamVR: " + e.Message, ToolTipIcon.Warning); }
+                }
             }
-            if (!vrchatOpen) gesture.Walking = 0;   // so you never start VRChat already walking
+            if (vrchat.Length == 0) gesture.Walking = 0;   // so you never start VRChat already walking
             if (gesture.Walking != was)
             {
                 was = gesture.Walking;
@@ -661,8 +809,96 @@ static class Program
         return g.Walking;
     }
 
+    static int keyWalk;     // the direction in the desktop tests
+
+    // holds keys for a moment: w, s, f and b (side buttons), t (another key), x (VRChat not in front), nothing for none
+    static int Hold(KeyGesture g, ref double t, double seconds, string keys)
+    {
+        KeyState k = new KeyState { Focused = !keys.Contains("x"), W = keys.Contains("w"), S = keys.Contains("s"), Forward = keys.Contains("f"), Back = keys.Contains("b"), Typing = keys.Contains("t") };
+        for (double end = t + seconds; t < end; t += 0.015) keyWalk = g.Update(t, k, keyWalk);
+        return keyWalk;
+    }
+
+    static int TapKeys(KeyGesture g, ref double t, string keys, int times)
+    {
+        for (int i = 0; i < times; i++) { Hold(g, ref t, 0.1, keys); Hold(g, ref t, 0.1, ""); }
+        return Hold(g, ref t, 0.5, "");
+    }
+
+    static KeyGesture NewKeys(DesktopKeys keys, ref double t)
+    {
+        KeyGesture g = new KeyGesture { Keys = keys };
+        keyWalk = 0;
+        Hold(g, ref t, 0.6, "");
+        return g;
+    }
+
+    static void DesktopTests()
+    {
+        double t = 0;
+        for (int d = 1; d >= -1; d -= 2)
+        {
+            string n = d > 0 ? "keys forward: " : "keys backward: ", key = d > 0 ? "w" : "s", other = d > 0 ? "s" : "w";
+            string button = d > 0 ? "f" : "b", otherButton = d > 0 ? "b" : "f";
+
+            KeyGesture g = NewKeys(DesktopKeys.DoubleTap, ref t);
+            Expect(n + "holding does not start", Hold(g, ref t, 2, key) == 0 && Hold(g, ref t, 1, "") == 0);
+            Expect(n + "one tap does not start", TapKeys(g, ref t, key, 1) == 0);
+            Hold(g, ref t, 0.1, key); Hold(g, ref t, 0.3, "");
+            Expect(n + "a nudge and then walking does not start", Hold(g, ref t, 1, key) == 0 && Hold(g, ref t, 0.5, "") == 0);
+            Hold(g, ref t, 0.1, "t"); Hold(g, ref t, 0.05, "");
+            Expect(n + "a double letter in a word does not start", TapKeys(g, ref t, key, 2) == 0);
+            Expect(n + "side buttons do nothing when double tap is chosen", TapKeys(g, ref t, button, 2) == 0);
+            Expect(n + "double tap starts", TapKeys(g, ref t, key, 2) == d);
+            Expect(n + "keeps going with the same key", Hold(g, ref t, 1, key) == d && Hold(g, ref t, 1, "") == d);
+            Expect(n + "keeps going with VRChat in the background", Hold(g, ref t, 5, "x" + other) == d);
+            Expect(n + "opposite key stops", Hold(g, ref t, 0.05, other) == 0);
+            Hold(g, ref t, 0.5, ""); TapKeys(g, ref t, key, 2);
+            Expect(n + "tapping the opposite key twice only stops", TapKeys(g, ref t, other, 2) == 0);
+            TapKeys(g, ref t, key, 2); Hold(g, ref t, 0.3, key);
+            Expect(n + "opposite key stops with the first still held", Hold(g, ref t, 0.05, "ws") == 0);
+            Expect(n + "stays stopped when the opposite key is let go first", Hold(g, ref t, 0.1, key) == 0 && Hold(g, ref t, 0.5, "") == 0);
+            TapKeys(g, ref t, key, 2); Hold(g, ref t, 0.1, "ws");
+            Expect(n + "stays stopped when the first key is let go first", Hold(g, ref t, 0.1, other) == 0 && Hold(g, ref t, 0.5, "") == 0);
+            Hold(g, ref t, 0.1, key); Hold(g, ref t, 0.05, "x");
+            Expect(n + "taps on both sides of a window change do not start", Hold(g, ref t, 0.1, key) == 0 && Hold(g, ref t, 0.5, "") == 0);
+
+            n = d > 0 ? "side button forward: " : "side button back: ";
+            g = NewKeys(DesktopKeys.SideButtons, ref t);
+            Expect(n + "double tap does not start", TapKeys(g, ref t, key, 2) == 0);
+            Expect(n + "press starts", TapKeys(g, ref t, button, 1) == d);
+            Expect(n + "same press again stops", TapKeys(g, ref t, button, 1) == 0);
+            Expect(n + "and again starts", TapKeys(g, ref t, button, 1) == d);
+            Expect(n + "other button turns around", TapKeys(g, ref t, otherButton, 1) == -d);
+            Expect(n + "and its next press stops", TapKeys(g, ref t, otherButton, 1) == 0);
+            Expect(n + "holding the button only counts once", Hold(g, ref t, 3, button) == d && Hold(g, ref t, 0.5, "") == d);
+            Expect(n + "opposite key stops", Hold(g, ref t, 0.05, other) == 0);
+            Hold(g, ref t, 0.5, "");
+            Expect(n + "does not start against a held key", Hold(g, ref t, 0.5, other + button) == 0 && Hold(g, ref t, 0.5, "") == 0);
+            Expect(n + "works while the key is held", Hold(g, ref t, 0.1, key) == 0 && Hold(g, ref t, 0.1, key + button) == d && Hold(g, ref t, 0.1, button) == d);
+            keyWalk = 0;
+            Expect(n + "stop works while the button is held", Hold(g, ref t, 0.5, button) == 0);
+            Hold(g, ref t, 0.5, "x" + button);
+            Expect(n + "held while switching to VRChat does not start", Hold(g, ref t, 0.5, button) == 0);
+            Expect(n + "both together do not start", Hold(g, ref t, 0.1, "") == 0 && Hold(g, ref t, 0.5, "fb") == 0 && Hold(g, ref t, 0.5, button) == 0);
+
+            n = d > 0 ? "mouse and keys forward: " : "mouse and keys backward: ";
+            g = NewKeys(DesktopKeys.Both, ref t);
+            Expect(n + "button starts, opposite key stops", TapKeys(g, ref t, button, 1) == d && TapKeys(g, ref t, other, 1) == 0);
+            Expect(n + "double tap starts, button stops", TapKeys(g, ref t, key, 2) == d && TapKeys(g, ref t, button, 1) == 0);
+            Expect(n + "double tap starts, other button turns around", TapKeys(g, ref t, key, 2) == d && TapKeys(g, ref t, otherButton, 1) == -d);
+            Expect(n + "key only stops that, even tapped twice", TapKeys(g, ref t, key, 2) == 0);
+            Expect(n + "same key does not stop the button's walk", TapKeys(g, ref t, button, 1) == d && TapKeys(g, ref t, key, 2) == d);
+
+            g = NewKeys(DesktopKeys.Off, ref t);
+            Expect(n + "off ignores every key", TapKeys(g, ref t, key, 2) == 0 && TapKeys(g, ref t, button, 2) == 0);
+        }
+    }
+
     static int SelfTest()
     {
+        DesktopTests();
+
         for (int d = 1; d >= -1; d -= 2)
         {
             double t = 0; WalkGesture g = new WalkGesture();
@@ -783,6 +1019,15 @@ static class Program
             string got = BitConverter.ToString(rx.Receive(ref from));
             string want = BitConverter.ToString(Encoding.ASCII.GetBytes("/input/Vertical\0,f\0\0")) + "-3F-80-00-00";
             Expect("OSC message is byte-exact", got == want);
+            Expect("OSC sends nothing else in VR", rx.Available == 0);
+            Osc osc = new Osc(((System.Net.IPEndPoint)rx.Client.LocalEndPoint).Port) { Runs = true };
+            string run = BitConverter.ToString(Encoding.ASCII.GetBytes("/input/Run\0\0,i\0\0"));
+            for (int dir = 1; dir >= -1; dir--)
+            {
+                osc.Forward(dir);
+                Expect("OSC run message on desktop is byte-exact for " + dir, BitConverter.ToString(rx.Receive(ref from)) == run + (dir != 0 ? "-00-00-00-01" : "-00-00-00-00"));
+                Expect("OSC move message follows for " + dir, BitConverter.ToString(rx.Receive(ref from)) == BitConverter.ToString(Osc.Packet("/input/Vertical", dir)));
+            }
         }
         return failed;
     }
